@@ -15,7 +15,7 @@ local M = {}
 ---@field on_disconnect function Callback for client disconnections
 ---@field on_error fun(err_msg: string) Callback for errors
 
----Find an available port by attempting to bind
+---Find an available port by attempting to bind and listen
 ---@param min_port number Minimum port to try
 ---@param max_port number Maximum port to try
 ---@return number|nil port Available port number, or nil if none found
@@ -32,18 +32,23 @@ function M.find_available_port(min_port, max_port)
   -- Shuffle the ports
   utils.shuffle_array(ports)
 
-  -- Try to bind to a port from the shuffled list
+  -- libuvはLinuxでbind時にSO_REUSEADDRを設定するため、別プロセスがlisten中の
+  -- ポートでもbindだけは成功してしまう。listenまで通して実際の利用可否を確認する。
   for _, port in ipairs(ports) do
     local test_server = vim.loop.new_tcp()
     if test_server then
-      local success = test_server:bind("127.0.0.1", port)
+      local bind_ok = test_server:bind("127.0.0.1", port)
+      local listen_ok = false
+      if bind_ok then
+        listen_ok = test_server:listen(1, function() end)
+      end
       test_server:close()
 
-      if success then
+      if bind_ok and listen_ok then
         return port
       end
     end
-    -- Continue to next port if test_server creation failed or bind failed
+    -- Continue to next port if test_server creation failed or bind/listen failed
   end
 
   return nil
